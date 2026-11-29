@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: file:; font-src 'self'"
+    />
+    <title>NetShell RGSX</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <span class="mark">R</span>
+        <div>
+          <h1>NetShell RGSX</h1>
+          <p class="sub" id="subtitle">Retro Game Sets Xtra — loading the catalogue…</p>
+        </div>
+      </div>
+      <div class="bar-actions">
+        <input id="filter" type="search" placeholder="Filter platforms" autocomplete="off" spellcheck="false" />
+        <button class="ghost" id="sync">Sync catalogue</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel">
+        <div class="row">
+          <label for="roms-root">ROM root</label>
+          <code id="roms-root">—</code>
+          <button class="ghost" id="pick-root">Choose…</button>
+          <button class="ghost" id="open-root">Open</button>
+        </div>
+        <div class="row token-row">
+          <label for="rd-token">Real-Debrid</label>
+          <input id="rd-token" type="password" placeholder="API token — for 1fichier pages" autocomplete="off" spellcheck="false" />
+          <button class="ghost" id="rd-save">Save</button>
+          <button class="ghost" id="rd-clear" hidden>Clear</button>
+          <span class="hint" id="rd-state">No token: 1fichier rows cannot download.</span>
+        </div>
+        <div class="row token-row">
+          <label for="ia-email">Archive.org</label>
+          <input id="ia-email" type="email" placeholder="email" autocomplete="username" spellcheck="false" />
+          <input id="ia-password" type="password" placeholder="password" autocomplete="current-password" />
+          <button class="ghost" id="ia-signin">Sign in</button>
+          <button class="ghost" id="ia-signout" hidden>Sign out</button>
+          <span class="hint" id="ia-state">Signed out: items that need an account cannot download.</span>
+        </div>
+        <p class="hint" id="engine-state">Torrents are fetched by aria2c, which ships beside this app.</p>
+        <p class="hint" id="summary">Downloads land in the platform folder the library already scans.</p>
+      </section>
+
+      <section class="crumb" id="crumb" hidden>
+        <button class="ghost" id="back">← Platforms</button>
+        <h2 id="platform-title">—</h2>
+        <span class="hint" id="platform-count"></span>
+        <input id="game-filter" type="search" placeholder="Filter games" autocomplete="off" spellcheck="false" />
+      </section>
+
+      <p class="empty" id="empty" hidden>
+        No platforms yet. Press <strong>Sync catalogue</strong> to read the RGSX catalogue.
+      </p>
+
+      <div class="platforms" id="platforms"></div>
+      <div class="games" id="games" hidden></div>
+      <p class="empty" id="games-empty" hidden>No games match that filter.</p>
+    </main>
+
+    <aside class="queue" id="queue" hidden>
+      <div class="queue-head">
+        <span>Downloads</span>
+        <button class="ghost small" id="queue-toggle">Hide</button>
+      </div>
+      <div class="queue-list" id="queue-list"></div>
+    </aside>
+
+    <p class="toast" id="toast" hidden></p>
+
+    <script src="renderer.js"></script>
+  </body>
+</html>
