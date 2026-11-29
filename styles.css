@@ -1,3 +1,10 @@
+/* The panels below are flex and grid, and a display rule of ours beats the browser's own hiding
+   rule, so without this an un-hidden section stays on screen: opening a platform used to leave the
+   platform grid in place and put the game list underneath it, out of view. */
+[hidden] {
+  display: none !important;
+}
+
 /* NetShell's own font, kept beside the app so its window matches the launcher's chrome. */
 @font-face {
   font-family: 'NetShell Exo 2';

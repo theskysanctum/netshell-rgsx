@@ -25,4 +25,5 @@ contextBridge.exposeInMainWorld('netshellRgsx', {
   onArtwork: (handler) => ipcRenderer.on('catalog:artwork', (_event, payload) => handler(payload)),
   onDownloads: (handler) => ipcRenderer.on('downloads:update', (_event, payload) => handler(payload)),
   onEngine: (handler) => ipcRenderer.on('engine:state', (_event, payload) => handler(payload)),
+  onGamesProgress: (handler) => ipcRenderer.on('catalog:games-progress', (_event, payload) => handler(payload)),
 })

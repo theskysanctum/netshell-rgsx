@@ -160,12 +160,15 @@ async function api(action, params = {}) {
   }
 }
 
-async function snapshot(entity, params = {}, pageSize = PAGE_SIZE) {
+async function snapshot(entity, params = {}, pageSize = PAGE_SIZE, onPage = null) {
   const rows = []
   let after = 0
   for (let page = 0; page < 400; page += 1) {
     const payload = await api('snapshot', { entity, after, limit: pageSize, ...params })
     if (Array.isArray(payload.items)) rows.push(...payload.items)
+    // The biggest platforms are a hundred pages of a hundred rows, so the page can watch the count
+    // climb instead of sitting on one line for twenty seconds.
+    if (onPage) onPage(rows.length)
     if (!payload.has_more) return rows
     const next = Number(payload.next_after)
     if (!Number.isFinite(next) || next <= after) return rows
@@ -282,7 +285,9 @@ function sourceOf(url) {
 async function gamesFor(platformId) {
   const key = Number(platformId)
   if (gamesByPlatform.has(key)) return gamesByPlatform.get(key)
-  const rows = await snapshot('games', { platform_id: key })
+  const rows = await snapshot('games', { platform_id: key }, PAGE_SIZE, (count) => {
+    send('catalog:games-progress', { platformId: key, rows: count })
+  })
   const games = rows
     .map((row) => {
       const url = String(row.url || '').trim()

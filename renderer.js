@@ -271,6 +271,8 @@ function renderPlatforms() {
 async function openPlatform(platform) {
   currentPlatform = platform
   currentGames = []
+  // The grid can be hundreds of tiles tall; the game list starts at the top of the window.
+  window.scrollTo(0, 0)
   platformsEl.hidden = true
   gamesEl.hidden = false
   crumbEl.hidden = false
@@ -295,6 +297,7 @@ async function openPlatform(platform) {
 function closePlatform() {
   currentPlatform = null
   currentGames = []
+  window.scrollTo(0, 0)
   gamesEl.hidden = true
   platformsEl.hidden = false
   crumbEl.hidden = true
@@ -384,6 +387,11 @@ rdClearButton.addEventListener('click', async () => {
 })
 
 api.onEngine((state) => showEngine(state))
+
+api.onGamesProgress((progress) => {
+  if (!currentPlatform || !progress || progress.platformId !== currentPlatform.id) return
+  platformCount.textContent = `Reading the catalogue… ${Number(progress.rows || 0).toLocaleString()} games`
+})
 
 filterEl.addEventListener('input', renderPlatforms)
 gameFilterEl.addEventListener('input', renderGames)
