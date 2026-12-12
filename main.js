@@ -41,6 +41,8 @@ const MAX_ASSET_BYTES = 12 * 1024 * 1024
 const MAX_HTTP_DOWNLOADS = 2
 const MAX_TORRENT_BYTES = 8 * 1024 * 1024
 const TIMEOUT_MS = 30000
+// A torrent with no peer cannot start, so the row is told after this long instead of waiting for ever.
+const PEER_WAIT_MS = 60000
 
 let mainWindow = null
 const artwork = new Map()
@@ -483,6 +485,7 @@ function enqueue(platform, game) {
     gid: '',
     controller: null,
     lastTick: 0,
+    waitingSince: 0,
   }
   jobs.push(job)
   broadcast()
@@ -599,10 +602,24 @@ async function pollAria2() {
         'errorMessage',
         'files',
         'followedBy',
+        'connections',
       ])
       job.received = Number(info.completedLength) || 0
       job.bytes = Number(info.totalLength) || job.bytes
       job.speed = Number(info.downloadSpeed) || 0
+      if (Number(info.connections) > 0 || job.received > 0) {
+        job.waitingSince = 0
+      } else if (!job.waitingSince) {
+        job.waitingSince = Date.now()
+      } else if (Date.now() - job.waitingSince > PEER_WAIT_MS) {
+        await aria2.client.forceRemove(jobGid).catch(() => {})
+        await aria2.client.removeDownloadResult(jobGid).catch(() => {})
+        job.state = 'failed'
+        job.error = 'No peers were found, so nothing can download. A seeder must be online for this row.'
+        job.gid = ''
+        broadcast()
+        continue
+      }
       if (Array.isArray(info.followedBy) && info.followedBy.length) {
         // A magnet has only fetched its metadata so far; the real download is the job it names.
         job.gid = String(info.followedBy[0])
