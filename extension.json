@@ -1,0 +1,7 @@
+{
+  "name": "RGSX",
+  "description": "Retro Game Sets Xtra: browses the catalogue and downloads games and BIOS into the platform folders",
+  "version": "0.1.0",
+  "kind": "app",
+  "glyph": "cloud_download"
+}
