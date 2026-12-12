@@ -6,10 +6,10 @@
 // central catalogue of platforms and games and puts the files in the platform folders
 // EmulationStation scans. This is that catalogue in Electron.
 //
-// No catalogue address is built in. The window has a settings row for it, and until one is pasted
-// there the list stays empty. That way the address is the user's choice, not something this
-// folder carries. The app keeps platform artwork beside its own settings and hands the files to
-// the family's own transfer engines.
+// No catalogue is built in. The window has a settings row for a folder on this PC, and until one
+// is chosen the list stays empty. Nothing is looked up over the web: the JSON files are read
+// from that folder. The app keeps platform artwork beside its own settings and hands the files
+// to the family's own transfer engines.
 //
 // Three kinds of catalogue row, three ways to get the file:
 //   http(s) to a file        the plain HTTP downloader below, with resume.
@@ -144,44 +144,19 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 //   platforms.json      optional list of platforms, when you want names, order or artwork
 //   artwork/<id>.png    optional picture for a platform
 //
-// The address in the settings row is either that folder on this PC, or an http(s) address to a copy
-// of it: a raw GitHub folder, an archive.org item folder, or any web server. One reader serves both,
-// so nothing here knows or needs a particular catalogue site.
+// The settings row takes that folder on this PC. There is no web lookup: a catalogue is a folder
+// you have, not an address that is asked for files.
 
 function catalogSource() {
-  return readSettings().catalogSource
+  const value = readSettings().catalogSource
+  // Catalogues are folders only, so an old web address is treated as no choice at all.
+  return /^[a-z]+:\/\//i.test(value) ? '' : value
 }
 
-function isRemote(source) {
-  return /^https?:\/\//i.test(source)
-}
-
-function baseAddress(source) {
-  return source.endsWith('/') ? source : `${source}/`
-}
-
-async function fetchCatalogueFile(relative, label) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
-  try {
-    const response = await net.fetch(new URL(relative, baseAddress(catalogSource())).toString(), {
-      headers: { accept: 'application/json', 'user-agent': USER_AGENT },
-      signal: controller.signal,
-    })
-    // A missing file is not an error: that is how a catalogue says it has no such platform.
-    if (response.status === 404) return null
-    if (!response.ok) throw new Error(`${label} answered ${response.status}`)
-    return await response.text()
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-/** The text of one catalogue file, or null when a local folder has no such file. */
-async function readCatalogueFile(relative, label) {
+/** The text of one catalogue file, or null when the folder has no such file. */
+function readCatalogueFile(relative) {
   const source = catalogSource()
   if (!source) throw new Error('Choose a catalogue folder first, in the settings row at the top of the window.')
-  if (isRemote(source)) return fetchCatalogueFile(relative, label)
   try {
     return fs.readFileSync(path.join(source, ...relative.split('/')), 'utf8')
   } catch {
@@ -249,11 +224,7 @@ async function loadPlatforms(force = false) {
     platforms = catalogueRows(text, 'platforms').map(cleanPlatform).filter((entry) => entry.name)
   } else {
     // Without a platform list, each platform file names its own platform: snes.json is "snes".
-    const source = catalogSource()
-    if (isRemote(source)) {
-      throw new Error('That address has no platforms.json. Add one that lists the platform files.')
-    }
-    const files = platformFiles(source)
+    const files = platformFiles(catalogSource())
     if (!files.length) throw new Error('That folder has no platform files, such as snes.json.')
     platforms = files.map((name, index) => {
       const base = name.replace(/\.json$/i, '')
@@ -265,15 +236,7 @@ async function loadPlatforms(force = false) {
   return platforms
 }
 
-async function fetchArtworkBytes(relative) {
-  if (isRemote(catalogSource())) {
-    const response = await net.fetch(new URL(relative, baseAddress(catalogSource())).toString(), {
-      headers: { 'user-agent': USER_AGENT },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    })
-    if (!response.ok) return null
-    return Buffer.from(await response.arrayBuffer())
-  }
+function artworkBytes(relative) {
   try {
     return fs.readFileSync(path.join(catalogSource(), ...relative.split('/')))
   } catch {
@@ -288,7 +251,7 @@ async function artworkFor(platform) {
     artwork.set(platform.id, file)
     return file
   }
-  const buffer = await fetchArtworkBytes(`artwork/${platform.id}.png`)
+  const buffer = artworkBytes(`artwork/${platform.id}.png`)
   if (!buffer || !buffer.length || buffer.length > MAX_ASSET_BYTES) return ''
   fs.mkdirSync(artworkFolder(), { recursive: true })
   fs.writeFileSync(file, buffer)
@@ -807,7 +770,7 @@ function registerIpc() {
     fillArtwork(list).catch(() => {})
     const settings = readSettings()
     return {
-      catalogSource: settings.catalogSource,
+      catalogSource: catalogSource(),
       platforms: list.map(publicPlatform),
       romsRoot: paths.read().romsRoot,
       syncedAt: platformsAt,
@@ -821,26 +784,19 @@ function registerIpc() {
   ipcMain.handle('catalog:save-source', async (_event, value) => {
     const text = String(value || '').trim()
     if (!text) return { ok: false, error: 'Choose a folder, or paste an http(s) address to one.' }
-    let saved = ''
-    if (/^https?:\/\//i.test(text)) {
-      try {
-        saved = new URL(text).toString()
-      } catch {
-        return { ok: false, error: 'That address is not a whole web address.' }
-      }
-    } else {
-      const folder = path.resolve(text)
-      let stat = null
-      try {
-        stat = fs.statSync(folder)
-      } catch {
-        return { ok: false, error: 'That folder is not on this PC.' }
-      }
-      if (!stat.isDirectory()) return { ok: false, error: 'That is a file, not a folder.' }
-      if (!fs.existsSync(path.join(folder, 'platforms.json')) && !platformFiles(folder).length) {
-        return { ok: false, error: 'That folder has no JSON files.' }
-      }
-      saved = folder
+    if (/^[a-z]+:\/\//i.test(text)) {
+      return { ok: false, error: 'That is a web address. Choose a folder on this PC instead.' }
+    }
+    const saved = path.resolve(text)
+    let stat = null
+    try {
+      stat = fs.statSync(saved)
+    } catch {
+      return { ok: false, error: 'That folder is not on this PC.' }
+    }
+    if (!stat.isDirectory()) return { ok: false, error: 'That is a file, not a folder.' }
+    if (!fs.existsSync(path.join(saved, 'platforms.json')) && !platformFiles(saved).length) {
+      return { ok: false, error: 'That folder has no JSON files.' }
     }
     const before = catalogSource()
     saveSettings({ catalogSource: saved })
@@ -861,7 +817,7 @@ function registerIpc() {
     const result = await dialog.showOpenDialog(mainWindow || undefined, {
       title: 'Choose the catalogue folder',
       buttonLabel: 'Use folder',
-      defaultPath: current && !isRemote(current) ? current : app.getPath('documents'),
+      defaultPath: current || app.getPath('documents'),
       properties: ['openDirectory'],
     })
     if (result.canceled || !result.filePaths.length) return { ok: false, cancelled: true }

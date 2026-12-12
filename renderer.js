@@ -90,9 +90,7 @@ function showCatalog(state) {
   const source = String((state && state.catalogSource) || '')
   catalogSource = source
   catalogSourceEl.value = source
-  catalogStateEl.textContent = source
-    ? `Using ${source.startsWith('http') ? 'the address' : 'the folder'} you set.`
-    : 'No catalogue folder yet: the list stays empty.'
+  catalogStateEl.textContent = source ? 'Using the folder you set.' : 'No catalogue folder yet: the list stays empty.'
 }
 
 function showDebrid(state) {
@@ -376,7 +374,7 @@ catalogBrowseButton.addEventListener('click', async () => {
 catalogSaveButton.addEventListener('click', async () => {
   const value = catalogSourceEl.value.trim()
   if (!value) {
-    showToast('Choose a catalogue folder, or paste an http(s) address.')
+    showToast('Choose a catalogue folder first.')
     return
   }
   await saveCatalogue(value)
