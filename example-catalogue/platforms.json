@@ -1,0 +1,12 @@
+[
+  {
+    "id": 1,
+    "name": "Super Nintendo",
+    "folder": "snes"
+  },
+  {
+    "id": 2,
+    "name": "Mega Drive",
+    "folder": "megadrive"
+  }
+]

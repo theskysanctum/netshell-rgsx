@@ -35,7 +35,6 @@ const engine = require('./engine')
 app.setName('NetShell RGSX')
 
 const USER_AGENT = 'NetShell-RGSX/0.1 (RGSX catalogue client)'
-const PAGE_SIZE = 1000
 const ASSET_PAGE = 100
 const ASSET_PARALLEL = 4
 const MAX_ASSET_BYTES = 12 * 1024 * 1024
@@ -97,7 +96,7 @@ function readSettings() {
   const raw = readJson(settingsFile(), {})
   const archive = raw.archiveCookies && typeof raw.archiveCookies === 'object' ? raw.archiveCookies : {}
   return {
-    catalogUrl: typeof raw.catalogUrl === 'string' ? raw.catalogUrl.trim() : '',
+    catalogSource: typeof raw.catalogSource === 'string' ? raw.catalogSource.trim() : '',
     realdebridToken: typeof raw.realdebridToken === 'string' ? raw.realdebridToken : '',
     archiveCookies: {
       user: typeof archive.user === 'string' ? archive.user : '',
@@ -111,11 +110,6 @@ function saveSettings(patch) {
   const next = { ...readSettings(), ...patch }
   writeJson(settingsFile(), next)
   return next
-}
-
-/** The catalogue address the user pasted in, or '' until they paste one. */
-function catalogUrl() {
-  return readSettings().catalogUrl
 }
 
 function archiveSession() {
@@ -143,70 +137,91 @@ function send(channel, payload) {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // --- The catalogue --------------------------------------------------------------------------------
+//
+// A catalogue is a folder of JSON files:
+//
+//   platforms.json      an array of platforms, or { "platforms": [ ... ] }
+//   games/<id>.json     that platform's games, or { "games": [ ... ] }
+//   artwork/<id>.png    optional picture for a platform
+//
+// The address in the settings row is either that folder on this PC, or an http(s) address to a copy
+// of it: a raw GitHub folder, an archive.org item folder, or any web server. One reader serves both,
+// so nothing here knows or needs a particular catalogue site.
 
-async function api(action, params = {}) {
-  const base = catalogUrl()
-  if (!base) throw new Error('Set a catalogue address first, in the settings row at the top of the window.')
-  const url = new URL(base)
-  url.searchParams.set('action', action)
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null) url.searchParams.set(key, String(value))
-  }
+function catalogSource() {
+  return readSettings().catalogSource
+}
+
+function isRemote(source) {
+  return /^https?:\/\//i.test(source)
+}
+
+function baseAddress(source) {
+  return source.endsWith('/') ? source : `${source}/`
+}
+
+async function fetchCatalogueFile(relative, label) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
-    const response = await net.fetch(url.toString(), {
+    const response = await net.fetch(new URL(relative, baseAddress(catalogSource())).toString(), {
       headers: { accept: 'application/json', 'user-agent': USER_AGENT },
       signal: controller.signal,
     })
-    if (!response.ok) throw new Error(`the catalogue answered ${response.status}`)
-    const payload = await response.json()
-    if (!payload || typeof payload !== 'object') throw new Error('the catalogue answered nothing')
-    if (payload.success === false) throw new Error(String(payload.error || 'the catalogue refused the request'))
-    return payload
+    if (!response.ok) throw new Error(`${label} answered ${response.status}`)
+    return await response.text()
   } finally {
     clearTimeout(timer)
   }
 }
 
-async function snapshot(entity, params = {}, pageSize = PAGE_SIZE, onPage = null) {
-  const rows = []
-  let after = 0
-  for (let page = 0; page < 400; page += 1) {
-    const payload = await api('snapshot', { entity, after, limit: pageSize, ...params })
-    if (Array.isArray(payload.items)) rows.push(...payload.items)
-    // The biggest platforms are a hundred pages of a hundred rows, so the page can watch the count
-    // climb instead of sitting on one line for twenty seconds.
-    if (onPage) onPage(rows.length)
-    if (!payload.has_more) return rows
-    const next = Number(payload.next_after)
-    if (!Number.isFinite(next) || next <= after) return rows
-    after = next
+/** The text of one catalogue file, or null when a local folder has no such file. */
+async function readCatalogueFile(relative, label) {
+  const source = catalogSource()
+  if (!source) throw new Error('Choose a catalogue folder first, in the settings row at the top of the window.')
+  if (isRemote(source)) return fetchCatalogueFile(relative, label)
+  try {
+    return fs.readFileSync(path.join(source, ...relative.split('/')), 'utf8')
+  } catch {
+    return null
   }
-  return rows
 }
 
-function cleanPlatform(row) {
+/** The rows in a catalogue file: a bare array, or one array under `key`. */
+function catalogueRows(text, key) {
+  let parsed = null
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error(`That file is not JSON: ${text.slice(0, 40)}`)
+  }
+  if (Array.isArray(parsed)) return parsed
+  if (parsed && Array.isArray(parsed[key])) return parsed[key]
+  return []
+}
+
+function cleanPlatform(row, index) {
+  const name = String(row.name || row.platform_name || row.title || '').trim()
   return {
-    id: Number(row.id) || 0,
-    name: String(row.platform_name || '').trim(),
+    id: Number(row.id) || index + 1,
+    name,
     source: String(row.source || '').trim(),
-    folder: String(row.folder || '').trim().replace(/[\\/:*?"<>|]/g, ''),
-    image: String(row.platform_image || '').trim(),
-    order: Number(row.sort_order) || 0,
+    folder: String(row.folder || name).trim().replace(/[\\/:*?"<>|]/g, ''),
+    image: String(row.image || row.artwork || '').trim(),
+    order: Number(row.order) || index,
   }
 }
 
 function cachedPlatforms() {
   const saved = readJson(catalogFile(), null)
-  // A list read from one address is not the list of another, so the cache names its address.
-  if (!saved || saved.url !== catalogUrl()) return { items: [], at: 0 }
+  // A list read from one source is not the list of another, so the cache names its source.
+  if (!saved || saved.source !== catalogSource()) return { items: [], at: 0 }
   const items = Array.isArray(saved.platforms) ? saved.platforms : []
   return { items: items.filter((entry) => entry && entry.id && entry.name), at: Number(saved.at) || 0 }
 }
 
 async function loadPlatforms(force = false) {
-  if (!catalogUrl()) return []
+  if (!catalogSource()) return []
   if (!force) {
     if (platforms) return platforms
     const saved = cachedPlatforms()
@@ -216,11 +231,28 @@ async function loadPlatforms(force = false) {
       return platforms
     }
   }
-  const rows = await snapshot('platforms')
-  platforms = rows.map(cleanPlatform).filter((entry) => entry.id && entry.name)
+  const text = await readCatalogueFile('platforms.json', 'platforms.json')
+  if (text === null) throw new Error('That folder has no platforms.json.')
+  platforms = catalogueRows(text, 'platforms').map(cleanPlatform).filter((entry) => entry.name)
   platformsAt = Date.now()
-  writeJson(catalogFile(), { url: catalogUrl(), at: platformsAt, platforms })
+  writeJson(catalogFile(), { source: catalogSource(), at: platformsAt, platforms })
   return platforms
+}
+
+async function fetchArtworkBytes(relative) {
+  if (isRemote(catalogSource())) {
+    const response = await net.fetch(new URL(relative, baseAddress(catalogSource())).toString(), {
+      headers: { 'user-agent': USER_AGENT },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    if (!response.ok) return null
+    return Buffer.from(await response.arrayBuffer())
+  }
+  try {
+    return fs.readFileSync(path.join(catalogSource(), ...relative.split('/')))
+  } catch {
+    return null
+  }
 }
 
 async function artworkFor(platform) {
@@ -230,18 +262,8 @@ async function artworkFor(platform) {
     artwork.set(platform.id, file)
     return file
   }
-  const payload = await api('snapshot', {
-    entity: 'platform_assets',
-    platform_id: platform.id,
-    after: 0,
-    limit: ASSET_PAGE,
-  })
-  const rows = Array.isArray(payload.items) ? payload.items : []
-  const images = rows.filter((row) => row && row.asset_type === 'platform_image' && row.data_base64)
-  const row = images.find((entry) => !platform.image || entry.file_name === platform.image) || images[0]
-  if (!row) return ''
-  const buffer = Buffer.from(String(row.data_base64), 'base64')
-  if (!buffer.length || buffer.length > MAX_ASSET_BYTES) return ''
+  const buffer = await fetchArtworkBytes(`artwork/${platform.id}.png`)
+  if (!buffer || !buffer.length || buffer.length > MAX_ASSET_BYTES) return ''
   fs.mkdirSync(artworkFolder(), { recursive: true })
   fs.writeFileSync(file, buffer)
   artwork.set(platform.id, file)
@@ -294,28 +316,44 @@ function sourceOf(url) {
   return { kind: 'unsupported' }
 }
 
+function sizeToBytes(text) {
+  const match = /^\s*([\d.]+)\s*(B|KB|MB|GB|TB)\s*$/i.exec(String(text || ''))
+  if (!match) return 0
+  const units = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4 }
+  return Math.round(Number(match[1]) * units[match[2].toLowerCase()])
+}
+
 async function gamesFor(platformId) {
   const key = Number(platformId)
   if (gamesByPlatform.has(key)) return gamesByPlatform.get(key)
-  const rows = await snapshot('games', { platform_id: key }, PAGE_SIZE, (count) => {
-    send('catalog:games-progress', { platformId: key, rows: count })
-  })
+  const list = platforms || (await loadPlatforms(false))
+  const platform = list.find((entry) => entry.id === key)
+  // A catalogue can name the games file after the platform folder instead of its id.
+  const names = [`games/${key}.json`]
+  if (platform && platform.folder && platform.folder !== String(key)) names.push(`games/${platform.folder}.json`)
+  let text = null
+  for (const name of names) {
+    text = await readCatalogueFile(name, name)
+    if (text !== null) break
+  }
+  const rows = text === null ? [] : catalogueRows(text, 'games')
   const games = rows
-    .map((row) => {
-      const url = String(row.url || '').trim()
+    .map((row, index) => {
+      const url = String(row.url || row.link || '').trim()
       const source = sourceOf(url)
+      const file = String(row.file || row.filename || row.name || '').trim()
       return {
-        id: Number(row.id) || 0,
-        name: String(row.display_name || row.name || '').trim(),
-        file: String(row.name || '').trim(),
+        id: Number(row.id) || index + 1,
+        name: String(row.display_name || row.title || row.name || file).trim(),
+        file,
         url,
         size: String(row.size || '').trim(),
-        bytes: Number(row.size_bytes) || 0,
+        bytes: Number(row.size_bytes) || sizeToBytes(row.size),
         source: source.kind,
         torrent: source.torrent || null,
       }
     })
-    .filter((game) => game.id && game.name && game.url)
+    .filter((game) => game.name && game.url)
   gamesByPlatform.set(key, games)
   return games
 }
@@ -741,7 +779,7 @@ function registerIpc() {
     fillArtwork(list).catch(() => {})
     const settings = readSettings()
     return {
-      catalogUrl: settings.catalogUrl,
+      catalogSource: settings.catalogSource,
       platforms: list.map(publicPlatform),
       romsRoot: paths.read().romsRoot,
       syncedAt: platformsAt,
@@ -752,27 +790,54 @@ function registerIpc() {
     }
   })
 
-  ipcMain.handle('catalog:save-url', async (_event, value) => {
+  ipcMain.handle('catalog:save-source', async (_event, value) => {
     const text = String(value || '').trim()
-    let parsed = null
-    try {
-      parsed = new URL(text)
-    } catch {
-      return { ok: false, error: 'Paste the whole address first, starting with https://.' }
+    if (!text) return { ok: false, error: 'Choose a folder, or paste an http(s) address to one.' }
+    let saved = ''
+    if (/^https?:\/\//i.test(text)) {
+      try {
+        saved = new URL(text).toString()
+      } catch {
+        return { ok: false, error: 'That address is not a whole web address.' }
+      }
+    } else {
+      const folder = path.resolve(text)
+      let stat = null
+      try {
+        stat = fs.statSync(folder)
+      } catch {
+        return { ok: false, error: 'That folder is not on this PC.' }
+      }
+      if (!stat.isDirectory()) return { ok: false, error: 'That is a file, not a folder.' }
+      if (!fs.existsSync(path.join(folder, 'platforms.json'))) {
+        return { ok: false, error: 'That folder has no platforms.json.' }
+      }
+      saved = folder
     }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return { ok: false, error: 'The catalogue address must start with https:// or http://.' }
-    }
-    const before = catalogUrl()
-    const saved = saveSettings({ catalogUrl: parsed.toString() })
-    if (saved.catalogUrl !== before) {
-      // The list, the games and the cache belong to the old address, so none of them carry over.
+    const before = catalogSource()
+    saveSettings({ catalogSource: saved })
+    if (saved !== before) {
+      // The list, the games, the artwork and the cache belong to the old source, so none carry over.
       platforms = null
       platformsAt = 0
       gamesByPlatform.clear()
+      artwork.clear()
       fs.rmSync(catalogFile(), { force: true })
+      fs.rmSync(artworkFolder(), { recursive: true, force: true })
     }
-    return { ok: true, catalogUrl: saved.catalogUrl, changed: saved.catalogUrl !== before }
+    return { ok: true, catalogSource: saved, changed: saved !== before }
+  })
+
+  ipcMain.handle('settings:pick-catalogue', async () => {
+    const current = catalogSource()
+    const result = await dialog.showOpenDialog(mainWindow || undefined, {
+      title: 'Choose the catalogue folder',
+      buttonLabel: 'Use folder',
+      defaultPath: current && !isRemote(current) ? current : app.getPath('documents'),
+      properties: ['openDirectory'],
+    })
+    if (result.canceled || !result.filePaths.length) return { ok: false, cancelled: true }
+    return { ok: true, folder: result.filePaths[0] }
   })
 
   ipcMain.handle('catalog:sync', async () => {

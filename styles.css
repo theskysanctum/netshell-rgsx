@@ -174,7 +174,8 @@ main {
 
 .token-row input[type='password'],
 input[type='email'],
-input[type='url'] {
+input[type='url'],
+input[type='text'] {
   flex: 1;
   min-width: 160px;
   max-width: 280px;
@@ -189,7 +190,8 @@ input[type='url'] {
 
 .token-row input[type='password']:focus,
 input[type='email'],
-input[type='url']:focus {
+input[type='url'],
+input[type='text']:focus {
   border-color: var(--accent);
 }
 

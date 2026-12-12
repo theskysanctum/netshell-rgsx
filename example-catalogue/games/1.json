@@ -1,0 +1,16 @@
+[
+  {
+    "id": 1,
+    "name": "Example Game (USA)",
+    "file": "Example Game (USA).zip",
+    "url": "https://example.com/Example%20Game%20(USA).zip",
+    "size": "3.2 MB"
+  },
+  {
+    "id": 2,
+    "name": "Another Example Game (Europe)",
+    "file": "Another Example Game (Europe).zip",
+    "url": "https://example.com/Another%20Example%20Game%20(Europe).zip",
+    "size": "512 KB"
+  }
+]

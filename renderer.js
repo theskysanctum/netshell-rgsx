@@ -25,7 +25,8 @@ const queueEl = document.getElementById('queue')
 const queueList = document.getElementById('queue-list')
 const queueToggle = document.getElementById('queue-toggle')
 const toastEl = document.getElementById('toast')
-const catalogUrlEl = document.getElementById('catalog-url')
+const catalogSourceEl = document.getElementById('catalog-source')
+const catalogBrowseButton = document.getElementById('catalog-browse')
 const catalogSaveButton = document.getElementById('catalog-save')
 const catalogStateEl = document.getElementById('catalog-state')
 const rdTokenEl = document.getElementById('rd-token')
@@ -45,7 +46,7 @@ let currentGames = []
 let jobs = []
 let toastTimer = null
 let queueHidden = false
-let catalogUrl = ''
+let catalogSource = ''
 
 function formatBytes(bytes) {
   const value = Number(bytes) || 0
@@ -86,11 +87,12 @@ function badgeFor(source) {
 }
 
 function showCatalog(state) {
-  const url = String((state && state.catalogUrl) || '')
-  catalogUrl = url
-  catalogUrlEl.value = url
-  catalogUrlEl.placeholder = url ? 'Address saved — paste a new one to replace it' : 'https://…'
-  catalogStateEl.textContent = url ? 'Using the address you set.' : 'No catalogue address yet: the list stays empty.'
+  const source = String((state && state.catalogSource) || '')
+  catalogSource = source
+  catalogSourceEl.value = source
+  catalogStateEl.textContent = source
+    ? `Using ${source.startsWith('http') ? 'the address' : 'the folder'} you set.`
+    : 'No catalogue folder yet: the list stays empty.'
 }
 
 function showDebrid(state) {
@@ -277,7 +279,7 @@ function renderPlatforms() {
   const fragment = document.createDocumentFragment()
   for (const platform of shown) fragment.append(platformCard(platform))
   platformsEl.append(fragment)
-  const note = catalogUrl ? 'from the catalogue address you set' : 'no catalogue address set'
+  const note = catalogSource ? 'from the catalogue you set' : 'no catalogue chosen'
   subtitle.textContent = `${platforms.length} platforms · ${query && !shown.length ? 'nothing matches that filter' : note}`
 }
 
@@ -347,25 +349,37 @@ async function start() {
   if (state.syncedAt) summaryEl.textContent = `Catalogue last read ${new Date(state.syncedAt).toLocaleString()}.`
   renderPlatforms()
   renderQueue()
-  if (!platforms.length && state.catalogUrl) syncCatalog()
+  if (!platforms.length && state.catalogSource) syncCatalog()
 }
 
-catalogSaveButton.addEventListener('click', async () => {
-  const value = catalogUrlEl.value.trim()
-  if (!value) {
-    showToast('Paste the catalogue address first.')
-    return
-  }
+async function saveCatalogue(value) {
   catalogSaveButton.disabled = true
-  const result = await api.saveCatalogUrl(value)
+  const result = await api.saveCatalogSource(value)
   catalogSaveButton.disabled = false
   if (!result || !result.ok) {
-    showToast((result && result.error) || 'That address was refused.')
-    return
+    showToast((result && result.error) || 'That catalogue was refused.')
+    return false
   }
   showCatalog(result)
-  showToast('Catalogue address saved. Reading the catalogue now…')
+  showToast('Catalogue saved. Reading it now…')
   await syncCatalog()
+  return true
+}
+
+catalogBrowseButton.addEventListener('click', async () => {
+  const picked = await api.pickCatalogue()
+  if (!picked || !picked.ok) return
+  catalogSourceEl.value = picked.folder
+  await saveCatalogue(picked.folder)
+})
+
+catalogSaveButton.addEventListener('click', async () => {
+  const value = catalogSourceEl.value.trim()
+  if (!value) {
+    showToast('Choose a catalogue folder, or paste an http(s) address.')
+    return
+  }
+  await saveCatalogue(value)
 })
 
 rdSaveButton.addEventListener('click', async () => {

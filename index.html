@@ -27,10 +27,12 @@
     <main>
       <section class="panel">
         <div class="row token-row">
-          <label for="catalog-url">Catalogue</label>
-          <input id="catalog-url" type="url" placeholder="https://…" autocomplete="off" spellcheck="false" />
+          <label for="catalog-source">Catalogue</label>
+          <input id="catalog-source" type="text" placeholder="Folder with platforms.json, or https://…"
+            autocomplete="off" spellcheck="false" />
+          <button class="ghost" id="catalog-browse">Choose…</button>
           <button class="ghost" id="catalog-save">Save</button>
-          <span class="hint" id="catalog-state">No catalogue address yet: the list stays empty.</span>
+          <span class="hint" id="catalog-state">No catalogue folder yet: the list stays empty.</span>
         </div>
         <div class="row">
           <label for="roms-root">ROM root</label>
@@ -65,7 +67,7 @@
       </section>
 
       <p class="empty" id="empty" hidden>
-        No platforms yet. Paste a catalogue address above, then press <strong>Sync catalogue</strong>.
+        No platforms yet. Choose a catalogue folder above, then press <strong>Sync catalogue</strong>.
       </p>
 
       <div class="platforms" id="platforms"></div>
