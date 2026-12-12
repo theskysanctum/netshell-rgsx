@@ -25,6 +25,9 @@ const queueEl = document.getElementById('queue')
 const queueList = document.getElementById('queue-list')
 const queueToggle = document.getElementById('queue-toggle')
 const toastEl = document.getElementById('toast')
+const catalogUrlEl = document.getElementById('catalog-url')
+const catalogSaveButton = document.getElementById('catalog-save')
+const catalogStateEl = document.getElementById('catalog-state')
 const rdTokenEl = document.getElementById('rd-token')
 const rdSaveButton = document.getElementById('rd-save')
 const rdClearButton = document.getElementById('rd-clear')
@@ -42,6 +45,7 @@ let currentGames = []
 let jobs = []
 let toastTimer = null
 let queueHidden = false
+let catalogUrl = ''
 
 function formatBytes(bytes) {
   const value = Number(bytes) || 0
@@ -79,6 +83,14 @@ function badgeFor(source) {
   }
   if (source === 'hoster') return { text: '1fichier', className: 'badge hoster' }
   return null
+}
+
+function showCatalog(state) {
+  const url = String((state && state.catalogUrl) || '')
+  catalogUrl = url
+  catalogUrlEl.value = url
+  catalogUrlEl.placeholder = url ? 'Address saved — paste a new one to replace it' : 'https://…'
+  catalogStateEl.textContent = url ? 'Using the address you set.' : 'No catalogue address yet: the list stays empty.'
 }
 
 function showDebrid(state) {
@@ -265,7 +277,8 @@ function renderPlatforms() {
   const fragment = document.createDocumentFragment()
   for (const platform of shown) fragment.append(platformCard(platform))
   platformsEl.append(fragment)
-  subtitle.textContent = `${platforms.length} platforms · ${query && !shown.length ? 'nothing matches that filter' : 'Retro Game Sets Xtra catalogue'}`
+  const note = catalogUrl ? 'from the catalogue address you set' : 'no catalogue address set'
+  subtitle.textContent = `${platforms.length} platforms · ${query && !shown.length ? 'nothing matches that filter' : note}`
 }
 
 async function openPlatform(platform) {
@@ -327,14 +340,33 @@ async function start() {
   platforms = state.platforms || []
   jobs = state.downloads || []
   romsRootEl.textContent = state.romsRoot || '—'
+  showCatalog(state)
   showDebrid(state.debrid)
   showArchive(state.archive)
   showEngine(state.engine)
   if (state.syncedAt) summaryEl.textContent = `Catalogue last read ${new Date(state.syncedAt).toLocaleString()}.`
   renderPlatforms()
   renderQueue()
-  if (!platforms.length) syncCatalog()
+  if (!platforms.length && state.catalogUrl) syncCatalog()
 }
+
+catalogSaveButton.addEventListener('click', async () => {
+  const value = catalogUrlEl.value.trim()
+  if (!value) {
+    showToast('Paste the catalogue address first.')
+    return
+  }
+  catalogSaveButton.disabled = true
+  const result = await api.saveCatalogUrl(value)
+  catalogSaveButton.disabled = false
+  if (!result || !result.ok) {
+    showToast((result && result.error) || 'That address was refused.')
+    return
+  }
+  showCatalog(result)
+  showToast('Catalogue address saved. Reading the catalogue now…')
+  await syncCatalog()
+})
 
 rdSaveButton.addEventListener('click', async () => {
   const token = rdTokenEl.value.trim()

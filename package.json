@@ -2,7 +2,7 @@
   "name": "netshell-rgsx",
   "version": "0.1.0",
   "private": true,
-  "description": "NetShell RGSX: browses the Retro Game Sets Xtra catalogue and downloads games and BIOS into the platform folders",
+  "description": "NetShell RGSX: browses a third-party catalogue of platforms and games and puts the files in the platform folders",
   "main": "main.js",
   "scripts": {
     "start": "electron ."

@@ -8,6 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('netshellRgsx', {
   accent: () => ipcRenderer.invoke('theme:accent'),
   state: () => ipcRenderer.invoke('catalog:state'),
+  saveCatalogUrl: (url) => ipcRenderer.invoke('catalog:save-url', url),
   sync: () => ipcRenderer.invoke('catalog:sync'),
   games: (platformId) => ipcRenderer.invoke('catalog:games', platformId),
   download: (platformId, game) => ipcRenderer.invoke('downloads:start', platformId, game),

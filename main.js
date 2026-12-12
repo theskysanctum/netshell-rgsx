@@ -2,12 +2,14 @@
 
 // NetShell RGSX — Retro Game Sets Xtra, as a NetShell program.
 //
-// The original RGSX (github.com/RetroGameSets/RGSX) is a Python/pygame downloader for Batocera,
-// Knulli and RetroBat: it reads a central catalogue of platforms and games and puts the files in
-// the platform folders EmulationStation scans. This is that catalogue in Electron. It asks the same
-// public API (retrogamesets.fr/rgsx/manager/rgsx_catalog_api.php) for its snapshots, keeps the
-// platform artwork beside its own settings, and hands the files to the family's own transfer
-// engines.
+// The original RGSX is a Python/pygame downloader for Batocera, Knulli and RetroBat: it reads a
+// central catalogue of platforms and games and puts the files in the platform folders
+// EmulationStation scans. This is that catalogue in Electron.
+//
+// No catalogue address is built in. The window has a settings row for it, and until one is pasted
+// there the list stays empty. That way the address is the user's choice, not something this
+// folder carries. The app keeps platform artwork beside its own settings and hands the files to
+// the family's own transfer engines.
 //
 // Three kinds of catalogue row, three ways to get the file:
 //   http(s) to a file        the plain HTTP downloader below, with resume.
@@ -32,7 +34,6 @@ const engine = require('./engine')
 
 app.setName('NetShell RGSX')
 
-const CATALOG_API = 'https://retrogamesets.fr/rgsx/manager/rgsx_catalog_api.php'
 const USER_AGENT = 'NetShell-RGSX/0.1 (RGSX catalogue client)'
 const PAGE_SIZE = 1000
 const ASSET_PAGE = 100
@@ -96,6 +97,7 @@ function readSettings() {
   const raw = readJson(settingsFile(), {})
   const archive = raw.archiveCookies && typeof raw.archiveCookies === 'object' ? raw.archiveCookies : {}
   return {
+    catalogUrl: typeof raw.catalogUrl === 'string' ? raw.catalogUrl.trim() : '',
     realdebridToken: typeof raw.realdebridToken === 'string' ? raw.realdebridToken : '',
     archiveCookies: {
       user: typeof archive.user === 'string' ? archive.user : '',
@@ -109,6 +111,11 @@ function saveSettings(patch) {
   const next = { ...readSettings(), ...patch }
   writeJson(settingsFile(), next)
   return next
+}
+
+/** The catalogue address the user pasted in, or '' until they paste one. */
+function catalogUrl() {
+  return readSettings().catalogUrl
 }
 
 function archiveSession() {
@@ -138,7 +145,9 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // --- The catalogue --------------------------------------------------------------------------------
 
 async function api(action, params = {}) {
-  const url = new URL(CATALOG_API)
+  const base = catalogUrl()
+  if (!base) throw new Error('Set a catalogue address first, in the settings row at the top of the window.')
+  const url = new URL(base)
   url.searchParams.set('action', action)
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null) url.searchParams.set(key, String(value))
@@ -190,11 +199,14 @@ function cleanPlatform(row) {
 
 function cachedPlatforms() {
   const saved = readJson(catalogFile(), null)
-  const items = saved && Array.isArray(saved.platforms) ? saved.platforms : []
-  return { items: items.filter((entry) => entry && entry.id && entry.name), at: Number(saved && saved.at) || 0 }
+  // A list read from one address is not the list of another, so the cache names its address.
+  if (!saved || saved.url !== catalogUrl()) return { items: [], at: 0 }
+  const items = Array.isArray(saved.platforms) ? saved.platforms : []
+  return { items: items.filter((entry) => entry && entry.id && entry.name), at: Number(saved.at) || 0 }
 }
 
 async function loadPlatforms(force = false) {
+  if (!catalogUrl()) return []
   if (!force) {
     if (platforms) return platforms
     const saved = cachedPlatforms()
@@ -207,7 +219,7 @@ async function loadPlatforms(force = false) {
   const rows = await snapshot('platforms')
   platforms = rows.map(cleanPlatform).filter((entry) => entry.id && entry.name)
   platformsAt = Date.now()
-  writeJson(catalogFile(), { at: platformsAt, platforms })
+  writeJson(catalogFile(), { url: catalogUrl(), at: platformsAt, platforms })
   return platforms
 }
 
@@ -729,6 +741,7 @@ function registerIpc() {
     fillArtwork(list).catch(() => {})
     const settings = readSettings()
     return {
+      catalogUrl: settings.catalogUrl,
       platforms: list.map(publicPlatform),
       romsRoot: paths.read().romsRoot,
       syncedAt: platformsAt,
@@ -737,6 +750,29 @@ function registerIpc() {
       debrid: { hasToken: Boolean(settings.realdebridToken) },
       archive: archiveSession(),
     }
+  })
+
+  ipcMain.handle('catalog:save-url', async (_event, value) => {
+    const text = String(value || '').trim()
+    let parsed = null
+    try {
+      parsed = new URL(text)
+    } catch {
+      return { ok: false, error: 'Paste the whole address first, starting with https://.' }
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { ok: false, error: 'The catalogue address must start with https:// or http://.' }
+    }
+    const before = catalogUrl()
+    const saved = saveSettings({ catalogUrl: parsed.toString() })
+    if (saved.catalogUrl !== before) {
+      // The list, the games and the cache belong to the old address, so none of them carry over.
+      platforms = null
+      platformsAt = 0
+      gamesByPlatform.clear()
+      fs.rmSync(catalogFile(), { force: true })
+    }
+    return { ok: true, catalogUrl: saved.catalogUrl, changed: saved.catalogUrl !== before }
   })
 
   ipcMain.handle('catalog:sync', async () => {
