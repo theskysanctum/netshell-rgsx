@@ -9,30 +9,46 @@ item folder, any web server).
 
 ## The folder
 
+One JSON file per platform, named after the platform folder:
+
 ```
 catalogue/
-  platforms.json      the platforms
-  games/1.json        the games of platform 1, and games/2.json, games/3.json, ...
-  artwork/1.png       optional picture for platform 1
+  snes.json           the games of the snes folder
+  megadrive.json      the games of the megadrive folder
+  3do.json            ...
 ```
 
-`platforms.json` is an array, or `{ "platforms": [ ... ] }`:
+Each file is an array of rows. A row is a short list of `name, url, size`, or an object with named
+fields; both work in the same file:
 
 ```json
-[{ "id": 1, "name": "Super Nintendo", "folder": "snes" }]
+[
+  ["Example Game (USA).zip", "https://archive.org/download/…/Example%20Game%20(USA).zip", "3.2 MB"],
+  { "name": "Another Game", "url": "https://…", "size": "467.4M" }
+]
 ```
 
-`games/<id>.json` is an array, or `{ "games": [ ... ] }`, and may also be named after the platform
-folder (`games/snes.json`):
+`url` can be a plain `http(s)` file, a torrent or magnet link, or a hoster page. `file` (objects
+only) sets the saved file name; without it the row name is used.
+
+## platforms.json (optional in a folder)
+
+Without it, the file name is the platform: `snes.json` shows as "snes". Add a `platforms.json` when
+you want real names or a set order:
 
 ```json
-[{ "name": "Example Game (USA)", "file": "Example Game (USA).zip", "url": "https://…", "size": "3.2 MB" }]
+[
+  { "id": 1, "name": "Super Nintendo", "folder": "snes" },
+  { "id": 2, "name": "Mega Drive", "folder": "megadrive" }
+]
 ```
 
-A game needs `name` and `url`. `file` is the name it is saved as, and `size` is only shown.
-`url` can be a plain `http(s)` file, a torrent or magnet link, or a hoster page.
+`folder` picks the file to read (`snes.json`), and it is the folder a download lands in. An
+`artwork/1.png` beside the files is used as that platform's picture.
 
-`example-catalogue/` in this folder is a small copy of the shape.
+An `http(s)` address needs a `platforms.json`, because a web address cannot list its own files.
+
+`example-catalogue/` has a small copy of this shape.
 
 ## What it does not carry
 

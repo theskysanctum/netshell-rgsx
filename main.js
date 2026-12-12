@@ -140,8 +140,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 //
 // A catalogue is a folder of JSON files:
 //
-//   platforms.json      an array of platforms, or { "platforms": [ ... ] }
-//   games/<id>.json     that platform's games, or { "games": [ ... ] }
+//   <folder>.json       the games of the platform whose folder that is: snes.json, 3do.json
+//   platforms.json      optional list of platforms, when you want names, order or artwork
 //   artwork/<id>.png    optional picture for a platform
 //
 // The address in the settings row is either that folder on this PC, or an http(s) address to a copy
@@ -168,6 +168,8 @@ async function fetchCatalogueFile(relative, label) {
       headers: { accept: 'application/json', 'user-agent': USER_AGENT },
       signal: controller.signal,
     })
+    // A missing file is not an error: that is how a catalogue says it has no such platform.
+    if (response.status === 404) return null
     if (!response.ok) throw new Error(`${label} answered ${response.status}`)
     return await response.text()
   } finally {
@@ -207,8 +209,19 @@ function cleanPlatform(row, index) {
     name,
     source: String(row.source || '').trim(),
     folder: String(row.folder || name).trim().replace(/[\\/:*?"<>|]/g, ''),
-    image: String(row.image || row.artwork || '').trim(),
     order: Number(row.order) || index,
+  }
+}
+
+/** A folder's platform files: every .json except the optional platforms.json. */
+function platformFiles(folder) {
+  try {
+    return fs
+      .readdirSync(folder)
+      .filter((name) => /\.json$/i.test(name) && name.toLowerCase() !== 'platforms.json')
+      .sort((a, b) => a.localeCompare(b))
+  } catch {
+    return []
   }
 }
 
@@ -232,8 +245,21 @@ async function loadPlatforms(force = false) {
     }
   }
   const text = await readCatalogueFile('platforms.json', 'platforms.json')
-  if (text === null) throw new Error('That folder has no platforms.json.')
-  platforms = catalogueRows(text, 'platforms').map(cleanPlatform).filter((entry) => entry.name)
+  if (text !== null) {
+    platforms = catalogueRows(text, 'platforms').map(cleanPlatform).filter((entry) => entry.name)
+  } else {
+    // Without a platform list, each platform file names its own platform: snes.json is "snes".
+    const source = catalogSource()
+    if (isRemote(source)) {
+      throw new Error('That address has no platforms.json. Add one that lists the platform files.')
+    }
+    const files = platformFiles(source)
+    if (!files.length) throw new Error('That folder has no platform files, such as snes.json.')
+    platforms = files.map((name, index) => {
+      const base = name.replace(/\.json$/i, '')
+      return { id: index + 1, name: base, source: '', folder: base, order: index }
+    })
+  }
   platformsAt = Date.now()
   writeJson(catalogFile(), { source: catalogSource(), at: platformsAt, platforms })
   return platforms
@@ -317,7 +343,7 @@ function sourceOf(url) {
 }
 
 function sizeToBytes(text) {
-  const match = /^\s*([\d.]+)\s*(B|KB|MB|GB|TB)\s*$/i.exec(String(text || ''))
+  const match = /^\s*([\d.]+)\s*(B|K|KB|M|MB|G|GB|T|TB)\s*$/i.exec(String(text || ''))
   if (!match) return 0
   const units = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4 }
   return Math.round(Number(match[1]) * units[match[2].toLowerCase()])
@@ -328,9 +354,10 @@ async function gamesFor(platformId) {
   if (gamesByPlatform.has(key)) return gamesByPlatform.get(key)
   const list = platforms || (await loadPlatforms(false))
   const platform = list.find((entry) => entry.id === key)
-  // A catalogue can name the games file after the platform folder instead of its id.
-  const names = [`games/${key}.json`]
-  if (platform && platform.folder && platform.folder !== String(key)) names.push(`games/${platform.folder}.json`)
+  // The file is named after the platform folder first, then a games folder, then the plain id.
+  const names = []
+  if (platform && platform.folder) names.push(`${platform.folder}.json`, `games/${platform.folder}.json`)
+  names.push(`games/${key}.json`)
   let text = null
   for (const name of names) {
     text = await readCatalogueFile(name, name)
@@ -338,7 +365,8 @@ async function gamesFor(platformId) {
   }
   const rows = text === null ? [] : catalogueRows(text, 'games')
   const games = rows
-    .map((row, index) => {
+    .map((item, index) => {
+      const row = Array.isArray(item) ? { name: item[0], url: item[1], size: item[2] } : item
       const url = String(row.url || row.link || '').trim()
       const source = sourceOf(url)
       const file = String(row.file || row.filename || row.name || '').trim()
@@ -809,8 +837,8 @@ function registerIpc() {
         return { ok: false, error: 'That folder is not on this PC.' }
       }
       if (!stat.isDirectory()) return { ok: false, error: 'That is a file, not a folder.' }
-      if (!fs.existsSync(path.join(folder, 'platforms.json'))) {
-        return { ok: false, error: 'That folder has no platforms.json.' }
+      if (!fs.existsSync(path.join(folder, 'platforms.json')) && !platformFiles(folder).length) {
+        return { ok: false, error: 'That folder has no JSON files.' }
       }
       saved = folder
     }
