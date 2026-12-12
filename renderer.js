@@ -74,8 +74,9 @@ function applyAccent(colour) {
   document.documentElement.style.setProperty('--accent', colour)
 }
 
+// A failed or cancelled job no longer holds the row, so its Download button can be used again.
 function downloadFor(name) {
-  return jobs.find((job) => job.name === name && job.state !== 'cancelled')
+  return jobs.find((job) => job.name === name && job.state !== 'cancelled' && job.state !== 'failed')
 }
 
 function badgeFor(source) {

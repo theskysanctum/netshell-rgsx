@@ -648,6 +648,14 @@ async function hosterDownload(job) {
   }
 }
 
+/** A short sentence for a status that means the download cannot use the answer. */
+function serverError(status) {
+  if (status === 404) return 'That file is not on the server (404).'
+  if (status === 401 || status === 403) return `The server said no (${status}). The file may need a sign-in.`
+  if (status >= 500) return `The server could not send the file (${status}). Try again later.`
+  return `The server answered ${status} instead of the file.`
+}
+
 async function httpDownload(job) {
   job.state = 'downloading'
   job.error = ''
@@ -682,7 +690,7 @@ async function httpDownload(job) {
       redirect: 'follow',
       signal: job.controller.signal,
     })
-    if (!response.ok && response.status !== 206) throw new Error(`the server answered ${response.status}`)
+    if (!response.ok && response.status !== 206) throw new Error(serverError(response.status))
     if (!response.body) throw new Error('the server sent no file')
     const resumed = response.status === 206 && start > 0
     const length = Number(response.headers.get('content-length')) || 0
@@ -708,6 +716,8 @@ async function httpDownload(job) {
     const aborted = job.controller && job.controller.signal.aborted
     job.error = aborted ? '' : String((error && error.message) || error)
     job.state = aborted ? 'cancelled' : 'failed'
+    // A cancelled download is not resumed, so its part file would only take up room.
+    if (aborted) fs.rmSync(part, { force: true })
     broadcast()
   } finally {
     job.controller = null
