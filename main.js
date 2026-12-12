@@ -589,35 +589,44 @@ async function pollAria2() {
   }
   for (const job of tracked) {
     if (!aria2.client) continue
+    const jobGid = job.gid
     try {
-      const info = await aria2.client.tellStatus(job.gid, [
+      const info = await aria2.client.tellStatus(jobGid, [
         'status',
         'totalLength',
         'completedLength',
         'downloadSpeed',
         'errorMessage',
         'files',
+        'followedBy',
       ])
       job.received = Number(info.completedLength) || 0
       job.bytes = Number(info.totalLength) || job.bytes
       job.speed = Number(info.downloadSpeed) || 0
+      if (Array.isArray(info.followedBy) && info.followedBy.length) {
+        // A magnet has only fetched its metadata so far; the real download is the job it names.
+        job.gid = String(info.followedBy[0])
+        aria2.client.removeDownloadResult(jobGid).catch(() => {})
+        broadcast()
+        continue
+      }
       if (info.status === 'complete') {
         // aria2 lays a multi-file torrent out under its own folder, so that folder is the real target.
         const files = Array.isArray(info.files) ? info.files : []
         if (files[0] && files[0].path) job.target = files.length > 1 ? path.dirname(String(files[0].path)) : String(files[0].path)
-        const gid = job.gid
         job.state = 'done'
         job.gid = ''
-        aria2.client.removeDownloadResult(gid).catch(() => {})
+        aria2.client.removeDownloadResult(jobGid).catch(() => {})
       } else if (info.status === 'error' || info.status === 'removed') {
         job.state = info.status === 'removed' ? 'cancelled' : 'failed'
         job.error = job.state === 'failed' ? String(info.errorMessage || 'aria2 could not fetch that torrent.') : ''
-        const gid = job.gid
         job.gid = ''
-        aria2.client.removeDownloadResult(gid).catch(() => {})
+        aria2.client.removeDownloadResult(jobGid).catch(() => {})
       }
       broadcast()
     } catch (error) {
+      // The job may have been cancelled while this poll was in flight.
+      if (job.state === 'cancelled' || job.gid !== jobGid) continue
       job.state = 'failed'
       job.error = String((error && error.message) || error)
       job.gid = ''
@@ -729,38 +738,53 @@ async function httpDownload(job) {
   }
 }
 
-/** Stops an aria2 job, then deletes what it left behind: its parts, its .aria2 files and its empty folder. */
-async function cancelTorrent(job) {
-  const gid = job.gid
-  let files = []
+/** Stops an aria2 job and its magnet child, then deletes the parts and .aria2 files they left. */
+async function cancelTorrent(job, gid) {
+  let ids = [gid]
+  const files = []
   try {
-    const info = await aria2.client.tellStatus(gid, ['files'])
-    files = Array.isArray(info.files) ? info.files : []
+    const info = await aria2.client.tellStatus(gid, ['files', 'followedBy'])
+    if (Array.isArray(info.files)) files.push(...info.files)
+    // A magnet first fetches metadata, then names the real download in followedBy.
+    if (Array.isArray(info.followedBy)) ids = ids.concat(info.followedBy)
   } catch {
     // The job ended on its own, so there is no file list to read.
   }
-  await aria2.client.forceRemove(gid).catch(() => {})
-  await aria2.client.removeDownloadResult(gid).catch(() => {})
+  for (const id of ids.slice(1)) {
+    try {
+      const info = await aria2.client.tellStatus(id, ['files'])
+      if (Array.isArray(info.files)) files.push(...info.files)
+    } catch {
+      // That part ended already.
+    }
+  }
+  for (const id of ids) {
+    await aria2.client.forceRemove(id).catch(() => {})
+    await aria2.client.removeDownloadResult(id).catch(() => {})
+  }
   const folders = new Set()
   for (const file of files) {
     const target = String(file.path || '')
     if (!target) continue
-    // A file smaller than the torrent says is a part of this download, not a whole file.
-    try {
-      if (Number(file.length) && fs.statSync(target).size < Number(file.length)) fs.rmSync(target, { force: true })
-    } catch {
-      // The file was never written.
+    // aria2 writes a .aria2 control file beside a file it has not finished.
+    if (fs.existsSync(`${target}.aria2`)) {
+      fs.rmSync(target, { force: true })
+      fs.rmSync(`${target}.aria2`, { force: true })
     }
-    fs.rmSync(`${target}.aria2`, { force: true })
     folders.add(path.dirname(target))
   }
   for (const folder of folders) {
     if (folder === job.folder) continue
-    fs.rmSync(`${folder}.aria2`, { force: true })
+    const control = `${folder}.aria2`
     try {
+      // A multi-file torrent keeps one control file for the whole folder.
+      if (fs.existsSync(control)) {
+        for (const name of fs.readdirSync(folder)) fs.rmSync(path.join(folder, name), { force: true })
+        fs.rmSync(control, { force: true })
+      }
       if (!fs.readdirSync(folder).length) fs.rmdirSync(folder)
     } catch {
-      // The folder still holds a whole file, or it is gone already.
+      // The folder is gone, or it still holds a finished file.
     }
   }
 }
@@ -774,10 +798,12 @@ async function cancel(id) {
     return { ok: true }
   }
   if (job.gid && aria2.client) {
-    await cancelTorrent(job)
+    const gid = job.gid
+    // The job leaves the queue before the cleanup, so a poll in flight cannot mark it failed.
     job.state = 'cancelled'
     job.gid = ''
     broadcast()
+    await cancelTorrent(job, gid)
     return { ok: true }
   }
   if (job.controller) job.controller.abort()
