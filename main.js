@@ -397,6 +397,8 @@ async function ensureAria2() {
       '--seed-time=0',
       '--follow-torrent=true',
       '--bt-save-metadata=false',
+      // Without this, aria2 drops a copy of the added .torrent into the download folder.
+      '--rpc-save-upload-metadata=false',
       '--summary-interval=0',
       '--max-concurrent-downloads=3',
       '--quiet=true',
@@ -550,15 +552,17 @@ async function startTorrent(job) {
       dir: job.folder,
       'seed-time': '0',
       'follow-torrent': 'true',
-      'bt-save-metadata': 'true',
+      'bt-save-metadata': 'false',
       'auto-file-renaming': 'false',
       'allow-overwrite': 'false',
       'continue': 'true',
       'check-integrity': 'false',
     }
     if (job.torrent) {
-      // One file out of the torrent: the catalogue row names its 1-based position.
+      // One file out of the torrent: the catalogue row names its 1-based position. A web seed still
+      // sends every piece, so aria2 is told to drop the other files once the download is complete.
       options['select-file'] = String(job.torrent.index)
+      options['bt-remove-unselected-file'] = 'true'
     }
     const archiveUrl = (job.torrent && job.torrent.source) || job.url
     const archiveCookie = engine.archiveCookieHeaderFor(archiveUrl, readSettings().archiveCookies)
@@ -598,8 +602,10 @@ async function pollAria2() {
       job.bytes = Number(info.totalLength) || job.bytes
       job.speed = Number(info.downloadSpeed) || 0
       if (info.status === 'complete') {
-        const file = Array.isArray(info.files) ? info.files[0] : null
-        if (file && file.path) job.target = String(file.path)
+        const files = Array.isArray(info.files) ? info.files : []
+        // aria2 lays a multi-file torrent out under its own folder, so that folder is the real target.
+        if (files.length === 1 && files[0].path) job.target = String(files[0].path)
+        else if (files.length > 1 && files[0].path) job.target = path.dirname(String(files[0].path))
         const gid = job.gid
         job.state = 'done'
         job.gid = ''
@@ -724,7 +730,42 @@ async function httpDownload(job) {
   }
 }
 
-function cancel(id) {
+/** The files aria2 says this torrent holds, or an empty list. */
+async function torrentFiles(gid) {
+  try {
+    const info = await aria2.client.tellStatus(gid, ['files'])
+    return Array.isArray(info.files) ? info.files : []
+  } catch {
+    return []
+  }
+}
+
+/** Deletes what a cancelled torrent left behind: its parts, its control file and its empty folder. */
+function removeTorrentParts(files) {
+  for (const file of files) {
+    const target = String(file.path || '')
+    const length = Number(file.length) || 0
+    if (!target) continue
+    try {
+      const size = fs.statSync(target).size
+      // A file smaller than the torrent says is a part of the cancelled download, not a whole file.
+      if (length && size < length) fs.rmSync(target, { force: true })
+    } catch {
+      // The file was never written.
+    }
+  }
+  const first = files[0] && files[0].path ? String(files[0].path) : ''
+  if (!first) return
+  const folder = path.dirname(first)
+  fs.rmSync(`${folder}.aria2`, { force: true })
+  try {
+    if (!fs.readdirSync(folder).length) fs.rmdirSync(folder)
+  } catch {
+    // The folder still holds a whole file, or it is gone already.
+  }
+}
+
+async function cancel(id) {
   const job = jobs.find((candidate) => candidate.id === String(id))
   if (!job) return { ok: false, error: 'That download is no longer in the queue.' }
   if (job.state === 'queued' || job.state === 'starting') {
@@ -733,12 +774,11 @@ function cancel(id) {
     return { ok: true }
   }
   if (job.gid && aria2.client) {
-    aria2.client
-      .forceRemove(job.gid)
-      .catch(() => {})
-      .finally(() => {
-        aria2.client.removeDownloadResult(job.gid).catch(() => {})
-      })
+    const gid = job.gid
+    const files = await torrentFiles(gid)
+    await aria2.client.forceRemove(gid).catch(() => {})
+    await aria2.client.removeDownloadResult(gid).catch(() => {})
+    removeTorrentParts(files)
     job.state = 'cancelled'
     job.gid = ''
     broadcast()
