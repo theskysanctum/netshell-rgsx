@@ -43,6 +43,8 @@ const MAX_TORRENT_BYTES = 8 * 1024 * 1024
 const TIMEOUT_MS = 30000
 // A torrent with no peer cannot start, so the row is told after this long instead of waiting for ever.
 const PEER_WAIT_MS = 60000
+// Peers can connect and still send no data, so that case gets a longer wait of its own.
+const PEER_STALL_MS = 120000
 
 let mainWindow = null
 const artwork = new Map()
@@ -485,7 +487,8 @@ function enqueue(platform, game) {
     gid: '',
     controller: null,
     lastTick: 0,
-    waitingSince: 0,
+    stallSince: 0,
+    sawPeers: false,
   }
   jobs.push(job)
   broadcast()
@@ -607,18 +610,26 @@ async function pollAria2() {
       job.received = Number(info.completedLength) || 0
       job.bytes = Number(info.totalLength) || job.bytes
       job.speed = Number(info.downloadSpeed) || 0
-      if (Number(info.connections) > 0 || job.received > 0) {
-        job.waitingSince = 0
-      } else if (!job.waitingSince) {
-        job.waitingSince = Date.now()
-      } else if (Date.now() - job.waitingSince > PEER_WAIT_MS) {
-        await aria2.client.forceRemove(jobGid).catch(() => {})
-        await aria2.client.removeDownloadResult(jobGid).catch(() => {})
-        job.state = 'failed'
-        job.error = 'No peers were found, so nothing can download. A seeder must be online for this row.'
-        job.gid = ''
-        broadcast()
-        continue
+      if (job.received > 0) {
+        job.stallSince = 0
+        job.sawPeers = false
+      } else {
+        // The clock runs from the first poll and does not reset when a peer comes and goes,
+        // so a flapping peer cannot hold a row at 0 bytes for long.
+        if (!job.stallSince) job.stallSince = Date.now()
+        if (Number(info.connections) > 0) job.sawPeers = true
+        // Peers that send nothing get a longer wait than a torrent with no peer at all.
+        const limit = job.sawPeers ? PEER_STALL_MS : PEER_WAIT_MS
+        if (Date.now() - job.stallSince > limit) {
+          await cancelTorrent(job, jobGid)
+          job.state = 'failed'
+          job.error = job.sawPeers
+            ? 'Peers connected, but no data arrived. They may have nothing to share. Try again later.'
+            : 'No peers were found, so nothing can download. A seeder must be online for this row.'
+          job.gid = ''
+          broadcast()
+          continue
+        }
       }
       if (Array.isArray(info.followedBy) && info.followedBy.length) {
         // A magnet has only fetched its metadata so far; the real download is the job it names.
