@@ -1,9 +1,9 @@
 'use strict'
 
-// The catalogue page. Everything it knows comes from the main process over `netshellRgsx`: the
+// The catalogue page. Everything it knows comes from the main process over `netstarRgsx`: the
 // platform list, a platform's games, and the download queue as it moves.
 
-const api = window.netshellRgsx
+const api = window.netstarRgsx
 
 const platformsEl = document.getElementById('platforms')
 const gamesEl = document.getElementById('games')
@@ -476,6 +476,6 @@ api.onDownloads((next) => {
 })
 
 start().catch((error) => {
-  subtitle.textContent = 'NetShell RGSX could not start.'
+  subtitle.textContent = 'NetStar RGSX could not start.'
   showToast(String((error && error.message) || error))
 })

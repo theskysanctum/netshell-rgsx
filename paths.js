@@ -2,7 +2,7 @@
 
 // The games folder the whole family shares.
 //
-// This is deliberately not a shared module: every NetShell program is built and shipped on its own,
+// This is deliberately not a shared module: every NetStar Shell program is built and shipped on its own,
 // and this is the same few lines reading the one file Settings → Advanced owns — the games folder,
 // any drive pools and the emulators folder. RGSX only needs the first: a download lands in the same
 // ROM root the library scans and Setup filled with platform folders.
@@ -15,15 +15,15 @@ const { app } = require('electron')
 function defaults() {
   const home = os.homedir()
   return {
-    romsRoot: path.join(home, 'NetShell', 'ROMs'),
-    emulatorsRoot: path.join(home, 'NetShell', 'Emulators'),
+    romsRoot: path.join(home, 'NetStar Shell', 'ROMs'),
+    emulatorsRoot: path.join(home, 'NetStar Shell', 'Emulators'),
     pools: [],
   }
 }
 
-/** The shell's shared settings file, whichever NetShell program is asking. */
+/** The shell's shared settings file, whichever NetStar Shell program is asking. */
 function file() {
-  return path.join(app.getPath('appData'), 'netshell', 'gaming.json')
+  return path.join(app.getPath('appData'), 'netstar-shell', 'gaming.json')
 }
 
 function absolute(value) {

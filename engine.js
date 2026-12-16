@@ -7,7 +7,7 @@
 // optional and only used for hoster links: a 1fichier page is unrestrict-ed to a direct URL first,
 // and the resolved URL is what aria2 or the plain HTTP downloader is given.
 //
-// Adapted from NetShell Downloads' queue.js, which drives the same aria2 over JSON-RPC.
+// Adapted from NetStar Downloads' queue.js, which drives the same aria2 over JSON-RPC.
 
 const REALDEBRID_API = 'https://api.real-debrid.com/rest/1.0'
 const ARCHIVE_XAUTHN = 'https://archive.org/services/xauthn/'
@@ -24,7 +24,7 @@ class Aria2Client {
 
   async call(method, params = []) {
     const token = typeof this.secret === 'string' && this.secret.length > 0 ? [`token:${this.secret}`] : []
-    const body = { jsonrpc: '2.0', id: `netshell-rgsx-${this.nextId++}`, method, params: [...token, ...params] }
+    const body = { jsonrpc: '2.0', id: `netstar-rgsx-${this.nextId++}`, method, params: [...token, ...params] }
     const response = await this.fetchImpl(`http://${this.host}:${this.port}/jsonrpc`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

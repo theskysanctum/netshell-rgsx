@@ -1,4 +1,4 @@
-# NetShell RGSX
+# NetStar RGSX
 
 Reads a catalogue of platforms and games from a folder on this PC, and puts the files you pick into
 the platform folders that the library already scans.

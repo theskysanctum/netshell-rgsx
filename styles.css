@@ -5,9 +5,9 @@
   display: none !important;
 }
 
-/* NetShell's own font, kept beside the app so its window matches the launcher's chrome. */
+/* NetStar Shell's own font, kept beside the app so its window matches the launcher's chrome. */
 @font-face {
-  font-family: 'NetShell Exo 2';
+  font-family: 'NetStar Exo 2';
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
@@ -39,7 +39,7 @@ body {
   padding-bottom: 96px;
   background: var(--bg);
   color: var(--text);
-  font-family: 'NetShell Exo 2', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  font-family: 'NetStar Exo 2', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
 }
 

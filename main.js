@@ -1,6 +1,6 @@
 'use strict'
 
-// NetShell RGSX — Retro Game Sets Xtra, as a NetShell program.
+// NetStar RGSX — Retro Game Sets Xtra, as a NetStar Shell program.
 //
 // The original RGSX is a Python/pygame downloader for Batocera, Knulli and RetroBat: it reads a
 // central catalogue of platforms and games and puts the files in the platform folders
@@ -32,9 +32,9 @@ const { pipeline } = require('node:stream/promises')
 const paths = require('./paths')
 const engine = require('./engine')
 
-app.setName('NetShell RGSX')
+app.setName('NetStar RGSX')
 
-const USER_AGENT = 'NetShell-RGSX/0.1 (RGSX catalogue client)'
+const USER_AGENT = 'NetStar-RGSX/0.1 (RGSX catalogue client)'
 const ASSET_PAGE = 100
 const ASSET_PARALLEL = 4
 const MAX_ASSET_BYTES = 12 * 1024 * 1024
@@ -126,7 +126,7 @@ function archiveSession() {
 
 function shellAccent() {
   try {
-    const prefs = JSON.parse(fs.readFileSync(path.join(app.getPath('appData'), 'netshell', 'settings.json'), 'utf8'))
+    const prefs = JSON.parse(fs.readFileSync(path.join(app.getPath('appData'), 'netstar-shell', 'settings.json'), 'utf8'))
     const accent = String(prefs.accent || '')
     return /^#[0-9a-f]{6}$/i.test(accent) ? accent.toLowerCase() : '#f2f2f2'
   } catch {
@@ -363,7 +363,7 @@ function aria2Binary() {
   const candidates = [
     path.join(app.getAppPath(), 'aria2c.exe'),
     path.join(__dirname, 'aria2c.exe'),
-    path.join(__dirname, '..', 'netshell-downloads', 'aria2c.exe'),
+    path.join(__dirname, '..', 'netstar-downloads', 'aria2c.exe'),
     process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'aria2', 'aria2c.exe'),
     process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'aria2', 'aria2c.exe'),
     process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'aria2', 'aria2c.exe'),
@@ -846,7 +846,7 @@ function createWindow() {
     height: 820,
     minWidth: 900,
     minHeight: 600,
-    title: 'NetShell RGSX',
+    title: 'NetStar RGSX',
     backgroundColor: '#06070a',
     show: false,
     webPreferences: {

@@ -5,7 +5,7 @@
 
 const { contextBridge, ipcRenderer } = require('electron')
 
-contextBridge.exposeInMainWorld('netshellRgsx', {
+contextBridge.exposeInMainWorld('netstarRgsx', {
   accent: () => ipcRenderer.invoke('theme:accent'),
   state: () => ipcRenderer.invoke('catalog:state'),
   saveCatalogSource: (source) => ipcRenderer.invoke('catalog:save-source', source),
